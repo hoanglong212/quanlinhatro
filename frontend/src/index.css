@@ -1,0 +1,79 @@
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:wght@600&family=Space+Grotesk:wght@400;500;700&display=swap");
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color: #102a43;
+    background:
+      radial-gradient(circle at top left, rgba(239, 131, 84, 0.18), transparent 30%),
+      radial-gradient(circle at bottom right, rgba(15, 118, 110, 0.18), transparent 30%),
+      linear-gradient(135deg, #fffaf3 0%, #f6f8fb 45%, #eef7f5 100%);
+  }
+
+  * {
+    @apply box-border;
+  }
+
+  body {
+    @apply min-h-screen bg-transparent text-ink antialiased;
+    margin: 0;
+  }
+
+  #root {
+    @apply min-h-screen;
+  }
+
+  button,
+  input {
+    font: inherit;
+  }
+}
+
+@layer components {
+  .page-shell {
+    @apply flex min-h-screen items-center justify-center px-4 py-10;
+  }
+
+  .auth-frame {
+    @apply grid w-full max-w-6xl overflow-hidden rounded-[2rem] bg-white/80 shadow-glow backdrop-blur lg:grid-cols-[1.15fr_0.85fr];
+  }
+
+  .auth-panel {
+    @apply relative overflow-hidden bg-ink px-8 py-10 text-white sm:px-12 lg:px-14;
+  }
+
+  .auth-panel::before {
+    @apply absolute inset-0 content-[''];
+    background:
+      linear-gradient(160deg, rgba(15, 118, 110, 0.95), rgba(16, 42, 67, 0.92)),
+      linear-gradient(120deg, rgba(239, 131, 84, 0.25), transparent 40%);
+  }
+
+  .auth-panel > * {
+    @apply relative z-10;
+  }
+
+  .auth-card {
+    @apply flex flex-col justify-center gap-6 px-6 py-10 sm:px-10 lg:px-12;
+  }
+
+  .panel-chip {
+    @apply inline-flex w-fit rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs uppercase tracking-[0.22em] text-white/80;
+  }
+
+  .input-field {
+    @apply w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none transition focus:border-teal focus:bg-white focus:ring-4 focus:ring-teal/10;
+  }
+
+  .primary-button {
+    @apply inline-flex items-center justify-center rounded-2xl bg-ink px-4 py-3 font-medium text-white transition hover:-translate-y-0.5 hover:bg-teal disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .secondary-button {
+    @apply inline-flex items-center justify-center rounded-2xl border border-slate-200 px-4 py-3 font-medium text-ink transition hover:border-teal hover:text-teal;
+  }
+}
+
