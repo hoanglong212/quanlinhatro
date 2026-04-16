@@ -14,6 +14,7 @@ InvoiceMonth = Annotated[
 
 
 class InvoiceGenerateRequest(SchemaModel):
+    # Billing is based on the contract valid for the requested month.
     room_id: int
     month: InvoiceMonth
     due_date: date | None = None

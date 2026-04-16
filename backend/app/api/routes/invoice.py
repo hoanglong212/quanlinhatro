@@ -2,18 +2,21 @@ from typing import NoReturn
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.api.deps import CurrentOwner, DBSession
+from app.api.deps import CurrentOwner, CurrentTenant, DBSession
 from app.schemas.invoice import InvoiceGenerateRequest, InvoicePublicRead, InvoiceRead
 from app.services.invoice import (
-    InvoiceActiveContractNotFoundError,
+    InvoiceBillableContractNotFoundError,
     InvoiceDuplicateMonthError,
     InvoiceMeterReadingInvalidError,
     InvoiceMeterReadingNotFoundError,
+    InvoicePaymentTransitionError,
     InvoiceRoomNotFoundError,
+    confirm_invoice_payment,
     generate_invoice,
     get_invoice_detail,
     get_public_invoice,
     list_invoices,
+    mark_invoice_paid,
 )
 
 router = APIRouter()
@@ -27,10 +30,10 @@ def _raise_invoice_generate_error(exc: Exception) -> NoReturn:
             detail="Room not found.",
         ) from exc
 
-    if isinstance(exc, InvoiceActiveContractNotFoundError):
+    if isinstance(exc, InvoiceBillableContractNotFoundError):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Active contract not found for this billing period",
+            detail="Billable contract not found for this billing period.",
         ) from exc
 
     if isinstance(exc, InvoiceMeterReadingNotFoundError):
@@ -51,6 +54,12 @@ def _raise_invoice_generate_error(exc: Exception) -> NoReturn:
             detail="Invoice already exists for this room and month.",
         ) from exc
 
+    if isinstance(exc, InvoicePaymentTransitionError):
+        raise HTTPException(
+            status_code=HTTP_422_UNPROCESSABLE,
+            detail="Invalid payment status transition.",
+        ) from exc
+
     raise exc
 
 
@@ -64,7 +73,7 @@ def generate_invoice_endpoint(
         return generate_invoice(db, current_owner, payload)
     except (
         InvoiceRoomNotFoundError,
-        InvoiceActiveContractNotFoundError,
+        InvoiceBillableContractNotFoundError,
         InvoiceMeterReadingNotFoundError,
         InvoiceMeterReadingInvalidError,
         InvoiceDuplicateMonthError,
@@ -75,6 +84,46 @@ def generate_invoice_endpoint(
 @router.get("", response_model=list[InvoiceRead])
 def list_invoices_endpoint(db: DBSession, current_owner: CurrentOwner) -> list[InvoiceRead]:
     return list_invoices(db, current_owner)
+
+
+@router.post("/{invoice_id}/mark-paid", response_model=InvoiceRead)
+def mark_invoice_paid_endpoint(
+    invoice_id: int,
+    db: DBSession,
+    current_tenant: CurrentTenant,
+) -> InvoiceRead:
+    try:
+        invoice = mark_invoice_paid(db, current_tenant, invoice_id)
+    except InvoicePaymentTransitionError as exc:
+        _raise_invoice_generate_error(exc)
+
+    if invoice is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Invoice not found.",
+        )
+
+    return invoice
+
+
+@router.post("/{invoice_id}/confirm-payment", response_model=InvoiceRead)
+def confirm_invoice_payment_endpoint(
+    invoice_id: int,
+    db: DBSession,
+    current_owner: CurrentOwner,
+) -> InvoiceRead:
+    try:
+        invoice = confirm_invoice_payment(db, current_owner, invoice_id)
+    except InvoicePaymentTransitionError as exc:
+        _raise_invoice_generate_error(exc)
+
+    if invoice is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Invoice not found.",
+        )
+
+    return invoice
 
 
 @router.get("/public/{public_token}", response_model=InvoicePublicRead)

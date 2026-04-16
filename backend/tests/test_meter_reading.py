@@ -315,6 +315,7 @@ def test_delete_meter_reading_referenced_by_invoice_returns_409(
             invoice_number=f"INV-MR-{reading_id}",
             period_start=date(2026, 1, 1),
             period_end=date(2026, 1, 31),
+            tenant_id_snapshot=tenant.id,
             room_name_snapshot=room.name,
             tenant_name_snapshot=tenant.full_name,
             tenant_phone_snapshot=tenant.phone or "",

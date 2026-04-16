@@ -3,7 +3,8 @@ from decimal import Decimal
 
 from app.core.security import get_password_hash
 from app.models.contract import Contract
-from app.models.enums import InvoiceItemType, PaymentStatus, UserRole
+from app.models.enums import ContractStatus, InvoiceItemType, PaymentStatus, UserRole
+from app.models.meter_reading import MeterReading
 from app.models.user import User
 
 
@@ -111,6 +112,20 @@ def test_tenant_cannot_access_owner_invoice_endpoints(client, create_user, auth_
         assert response.json() == {"detail": "Not enough permissions."}
 
 
+def test_unauthenticated_access_to_owner_invoice_endpoints_returns_401(client):
+    requests = [
+        ("post", "/api/v1/invoices/generate", _generate_invoice_payload(1)),
+        ("get", "/api/v1/invoices", None),
+        ("get", "/api/v1/invoices/1", None),
+    ]
+
+    for method, url, json_payload in requests:
+        response = client.request(method.upper(), url, json=json_payload)
+
+        assert response.status_code == 401
+        assert response.json() == {"detail": "Could not validate credentials."}
+
+
 def test_generate_invoice_duplicate_month_returns_409(
     client,
     create_user,
@@ -137,7 +152,7 @@ def test_generate_invoice_duplicate_month_returns_409(
     }
 
 
-def test_invoice_uses_contract_valid_for_billing_period_not_status(
+def test_invoice_uses_ended_contract_when_it_covers_billing_period(
     client,
     create_user,
     create_room,
@@ -165,7 +180,7 @@ def test_invoice_uses_contract_valid_for_billing_period_not_status(
             tenant_email=tenant.email,
             start_date=date(2026, 1, 1),
             end_date=date(2026, 1, 31),
-            status="ended",
+            status=ContractStatus.ENDED,
             monthly_rent=Decimal("4100000.00"),
             deposit_amount=Decimal("1000000.00"),
             electricity_unit_price=Decimal("4000.00"),
@@ -194,7 +209,7 @@ def test_invoice_uses_contract_valid_for_billing_period_not_status(
     assert body["total_amount"] == "4500000.00"
 
 
-def test_invoice_returns_404_when_no_contract_matches_billing_period(
+def test_invoice_returns_404_when_no_billable_contract_matches_billing_period(
     client,
     create_user,
     create_room,
@@ -221,8 +236,122 @@ def test_invoice_returns_404_when_no_contract_matches_billing_period(
     assert meter_response.status_code == 201
     assert response.status_code == 404
     assert response.json() == {
-        "detail": "Active contract not found for this billing period"
+        "detail": "Billable contract not found for this billing period."
     }
+
+
+def test_cancelled_contract_is_not_billable_for_invoice_generation(
+    client,
+    create_user,
+    create_room,
+    auth_headers,
+    db_session_factory,
+):
+    owner = create_user(email="owner@example.com")
+    room = create_room(owner_id=owner.id, name="I104")
+    headers = auth_headers(owner.email)
+    with db_session_factory() as db:
+        tenant = User(
+            full_name="Cancelled Tenant",
+            email="cancelled-tenant@example.com",
+            phone="0987654321",
+            password_hash=get_password_hash("secret123"),
+            role=UserRole.TENANT,
+        )
+        db.add(tenant)
+        db.flush()
+        contract = Contract(
+            room_id=room.id,
+            tenant_id=tenant.id,
+            tenant_name=tenant.full_name,
+            tenant_phone=tenant.phone,
+            tenant_email=tenant.email,
+            start_date=date(2026, 1, 1),
+            end_date=date(2026, 1, 31),
+            status=ContractStatus.CANCELLED,
+            monthly_rent=Decimal("3500000.00"),
+            deposit_amount=Decimal("1000000.00"),
+            electricity_unit_price=Decimal("3500.00"),
+            water_unit_price=Decimal("15000.00"),
+        )
+        db.add(contract)
+        db.commit()
+    meter_response = client.post(
+        "/api/v1/meter-readings",
+        json=_meter_reading_payload(room.id),
+        headers=headers,
+    )
+
+    response = client.post(
+        "/api/v1/invoices/generate",
+        json=_generate_invoice_payload(room.id),
+        headers=headers,
+    )
+
+    assert meter_response.status_code == 201
+    assert response.status_code == 404
+    assert response.json() == {
+        "detail": "Billable contract not found for this billing period."
+    }
+
+
+def test_invoice_generation_returns_404_when_meter_reading_missing_for_month(
+    client,
+    create_user,
+    create_room,
+    create_contract,
+    auth_headers,
+):
+    owner = create_user(email="owner@example.com")
+    tenant = create_user(email="tenant@example.com", role=UserRole.TENANT)
+    room = create_room(owner_id=owner.id, name="I105")
+    create_contract(room_id=room.id, tenant_id=tenant.id)
+    headers = auth_headers(owner.email)
+
+    response = client.post(
+        "/api/v1/invoices/generate",
+        json=_generate_invoice_payload(room.id),
+        headers=headers,
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Meter reading not found."}
+
+
+def test_invoice_generation_returns_422_for_invalid_meter_reading_values(
+    client,
+    create_user,
+    create_room,
+    create_contract,
+    auth_headers,
+    db_session_factory,
+):
+    owner = create_user(email="owner@example.com")
+    tenant = create_user(email="tenant@example.com", role=UserRole.TENANT)
+    room = create_room(owner_id=owner.id, name="I106")
+    create_contract(room_id=room.id, tenant_id=tenant.id)
+    headers = auth_headers(owner.email)
+    with db_session_factory() as db:
+        reading = MeterReading(
+            room_id=room.id,
+            period_start=date(2026, 1, 1),
+            period_end=date(2026, 1, 31),
+            electricity_previous_value=Decimal("150.00"),
+            electricity_current_value=Decimal("100.00"),
+            water_previous_value=Decimal("30.00"),
+            water_current_value=Decimal("20.00"),
+        )
+        db.add(reading)
+        db.commit()
+
+    response = client.post(
+        "/api/v1/invoices/generate",
+        json=_generate_invoice_payload(room.id),
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Meter reading values are invalid."}
 
 
 def test_invoice_cross_owner_access_isolated(
@@ -263,6 +392,338 @@ def test_invoice_cross_owner_access_isolated(
     assert list_response.json() == []
     assert get_response.status_code == 404
     assert generate_for_other_owner_response.status_code == 404
+
+
+def test_invoice_payment_flow_correct_transitions(
+    client,
+    create_user,
+    create_room,
+    create_contract,
+    auth_headers,
+):
+    _, tenant, room, _, _, owner_headers = _prepare_invoice_dependencies(
+        client,
+        create_user,
+        create_room,
+        create_contract,
+        auth_headers,
+    )
+    tenant_headers = auth_headers(tenant.email)
+    generate_response = client.post(
+        "/api/v1/invoices/generate",
+        json=_generate_invoice_payload(room.id),
+        headers=owner_headers,
+    )
+    invoice_id = generate_response.json()["id"]
+
+    mark_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/mark-paid",
+        headers=tenant_headers,
+    )
+    confirm_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/confirm-payment",
+        headers=owner_headers,
+    )
+
+    assert generate_response.status_code == 201
+    assert generate_response.json()["payment_status"] == PaymentStatus.UNPAID.value
+    assert mark_response.status_code == 200
+    assert mark_response.json()["payment_status"] == PaymentStatus.PENDING_CONFIRMATION.value
+    assert mark_response.json()["payment_marked_at"] is not None
+    assert mark_response.json()["paid_at"] is None
+    assert confirm_response.status_code == 200
+    assert confirm_response.json()["payment_status"] == PaymentStatus.PAID.value
+    assert confirm_response.json()["paid_at"] is not None
+
+
+def test_unauthenticated_access_to_invoice_payment_endpoints_returns_401(client):
+    mark_response = client.post("/api/v1/invoices/1/mark-paid")
+    confirm_response = client.post("/api/v1/invoices/1/confirm-payment")
+
+    assert mark_response.status_code == 401
+    assert mark_response.json() == {"detail": "Could not validate credentials."}
+    assert confirm_response.status_code == 401
+    assert confirm_response.json() == {"detail": "Could not validate credentials."}
+
+
+def test_invoice_payment_returns_404_for_nonexistent_invoice_id(client, create_user, auth_headers):
+    owner = create_user(email="owner@example.com")
+    tenant = create_user(email="tenant@example.com", role=UserRole.TENANT)
+
+    mark_response = client.post(
+        "/api/v1/invoices/999999/mark-paid",
+        headers=auth_headers(tenant.email),
+    )
+    confirm_response = client.post(
+        "/api/v1/invoices/999999/confirm-payment",
+        headers=auth_headers(owner.email),
+    )
+
+    assert mark_response.status_code == 404
+    assert mark_response.json() == {"detail": "Invoice not found."}
+    assert confirm_response.status_code == 404
+    assert confirm_response.json() == {"detail": "Invoice not found."}
+
+
+def test_invoice_payment_invalid_transitions_return_422(
+    client,
+    create_user,
+    create_room,
+    create_contract,
+    auth_headers,
+):
+    _, tenant, room, _, _, owner_headers = _prepare_invoice_dependencies(
+        client,
+        create_user,
+        create_room,
+        create_contract,
+        auth_headers,
+    )
+    tenant_headers = auth_headers(tenant.email)
+    generate_response = client.post(
+        "/api/v1/invoices/generate",
+        json=_generate_invoice_payload(room.id),
+        headers=owner_headers,
+    )
+    invoice_id = generate_response.json()["id"]
+
+    confirm_unpaid_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/confirm-payment",
+        headers=owner_headers,
+    )
+    mark_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/mark-paid",
+        headers=tenant_headers,
+    )
+    mark_again_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/mark-paid",
+        headers=tenant_headers,
+    )
+    confirm_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/confirm-payment",
+        headers=owner_headers,
+    )
+    confirm_paid_again_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/confirm-payment",
+        headers=owner_headers,
+    )
+    mark_paid_after_paid_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/mark-paid",
+        headers=tenant_headers,
+    )
+
+    assert generate_response.status_code == 201
+    assert confirm_unpaid_response.status_code == 422
+    assert confirm_unpaid_response.json() == {
+        "detail": "Invalid payment status transition."
+    }
+    assert mark_response.status_code == 200
+    assert mark_again_response.status_code == 422
+    assert mark_again_response.json() == {
+        "detail": "Invalid payment status transition."
+    }
+    assert confirm_response.status_code == 200
+    assert confirm_paid_again_response.status_code == 422
+    assert confirm_paid_again_response.json() == {
+        "detail": "Invalid payment status transition."
+    }
+    assert mark_paid_after_paid_response.status_code == 422
+    assert mark_paid_after_paid_response.json() == {
+        "detail": "Invalid payment status transition."
+    }
+
+
+def test_invoice_payment_failed_transitions_do_not_mutate_payment_state(
+    client,
+    create_user,
+    create_room,
+    create_contract,
+    auth_headers,
+):
+    _, tenant, room, _, _, owner_headers = _prepare_invoice_dependencies(
+        client,
+        create_user,
+        create_room,
+        create_contract,
+        auth_headers,
+    )
+    tenant_headers = auth_headers(tenant.email)
+    generate_response = client.post(
+        "/api/v1/invoices/generate",
+        json=_generate_invoice_payload(room.id),
+        headers=owner_headers,
+    )
+    invoice_id = generate_response.json()["id"]
+
+    invalid_confirm_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/confirm-payment",
+        headers=owner_headers,
+    )
+    state_after_invalid_confirm = client.get(
+        f"/api/v1/invoices/{invoice_id}",
+        headers=owner_headers,
+    )
+    mark_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/mark-paid",
+        headers=tenant_headers,
+    )
+    confirm_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/confirm-payment",
+        headers=owner_headers,
+    )
+    paid_at_before = confirm_response.json()["paid_at"]
+    marked_at_before = confirm_response.json()["payment_marked_at"]
+    invalid_mark_paid_again = client.post(
+        f"/api/v1/invoices/{invoice_id}/mark-paid",
+        headers=tenant_headers,
+    )
+    state_after_invalid_mark = client.get(
+        f"/api/v1/invoices/{invoice_id}",
+        headers=owner_headers,
+    )
+
+    assert generate_response.status_code == 201
+    assert invalid_confirm_response.status_code == 422
+    assert state_after_invalid_confirm.status_code == 200
+    assert state_after_invalid_confirm.json()["payment_status"] == PaymentStatus.UNPAID.value
+    assert state_after_invalid_confirm.json()["payment_marked_at"] is None
+    assert state_after_invalid_confirm.json()["paid_at"] is None
+    assert mark_response.status_code == 200
+    assert confirm_response.status_code == 200
+    assert invalid_mark_paid_again.status_code == 422
+    assert state_after_invalid_mark.status_code == 200
+    assert state_after_invalid_mark.json()["payment_status"] == PaymentStatus.PAID.value
+    assert state_after_invalid_mark.json()["paid_at"] == paid_at_before
+    assert state_after_invalid_mark.json()["payment_marked_at"] == marked_at_before
+
+
+def test_invoice_payment_role_violations_return_403(
+    client,
+    create_user,
+    create_room,
+    create_contract,
+    auth_headers,
+):
+    _, tenant, room, _, _, owner_headers = _prepare_invoice_dependencies(
+        client,
+        create_user,
+        create_room,
+        create_contract,
+        auth_headers,
+    )
+    tenant_headers = auth_headers(tenant.email)
+    generate_response = client.post(
+        "/api/v1/invoices/generate",
+        json=_generate_invoice_payload(room.id),
+        headers=owner_headers,
+    )
+    invoice_id = generate_response.json()["id"]
+
+    owner_mark_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/mark-paid",
+        headers=owner_headers,
+    )
+    tenant_confirm_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/confirm-payment",
+        headers=tenant_headers,
+    )
+
+    assert generate_response.status_code == 201
+    assert owner_mark_response.status_code == 403
+    assert owner_mark_response.json() == {"detail": "Not enough permissions."}
+    assert tenant_confirm_response.status_code == 403
+    assert tenant_confirm_response.json() == {"detail": "Not enough permissions."}
+
+
+def test_invoice_payment_ownership_isolation(
+    client,
+    create_user,
+    create_room,
+    create_contract,
+    auth_headers,
+):
+    _, _, room, _, _, owner_a_headers = _prepare_invoice_dependencies(
+        client,
+        create_user,
+        create_room,
+        create_contract,
+        auth_headers,
+        owner_email="owner-a@example.com",
+        tenant_email="tenant-a@example.com",
+    )
+    other_tenant = create_user(email="tenant-b@example.com", role=UserRole.TENANT)
+    other_owner = create_user(email="owner-b@example.com")
+    other_tenant_headers = auth_headers(other_tenant.email)
+    other_owner_headers = auth_headers(other_owner.email)
+    generate_response = client.post(
+        "/api/v1/invoices/generate",
+        json=_generate_invoice_payload(room.id),
+        headers=owner_a_headers,
+    )
+    invoice_id = generate_response.json()["id"]
+
+    other_tenant_mark_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/mark-paid",
+        headers=other_tenant_headers,
+    )
+    other_owner_confirm_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/confirm-payment",
+        headers=other_owner_headers,
+    )
+
+    assert generate_response.status_code == 201
+    assert other_tenant_mark_response.status_code == 404
+    assert other_tenant_mark_response.json() == {"detail": "Invoice not found."}
+    assert other_owner_confirm_response.status_code == 404
+    assert other_owner_confirm_response.json() == {"detail": "Invoice not found."}
+
+
+def test_contract_tenant_change_does_not_transfer_mark_paid_permission(
+    client,
+    create_user,
+    create_room,
+    create_contract,
+    auth_headers,
+    db_session_factory,
+):
+    _, tenant_a, room, contract, _, owner_headers = _prepare_invoice_dependencies(
+        client,
+        create_user,
+        create_room,
+        create_contract,
+        auth_headers,
+    )
+    tenant_b = create_user(email="tenant-b@example.com", role=UserRole.TENANT)
+    tenant_a_headers = auth_headers(tenant_a.email)
+    tenant_b_headers = auth_headers(tenant_b.email)
+    generate_response = client.post(
+        "/api/v1/invoices/generate",
+        json=_generate_invoice_payload(room.id),
+        headers=owner_headers,
+    )
+    invoice_id = generate_response.json()["id"]
+    with db_session_factory() as db:
+        contract_row = db.get(Contract, contract.id)
+        contract_row.tenant_id = tenant_b.id
+        contract_row.tenant_name = tenant_b.full_name
+        contract_row.tenant_phone = tenant_b.phone
+        contract_row.tenant_email = tenant_b.email
+        db.commit()
+
+    tenant_b_mark_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/mark-paid",
+        headers=tenant_b_headers,
+    )
+    tenant_a_mark_response = client.post(
+        f"/api/v1/invoices/{invoice_id}/mark-paid",
+        headers=tenant_a_headers,
+    )
+
+    assert generate_response.status_code == 201
+    assert tenant_b_mark_response.status_code == 404
+    assert tenant_b_mark_response.json() == {"detail": "Invoice not found."}
+    assert tenant_a_mark_response.status_code == 200
+    assert tenant_a_mark_response.json()["payment_status"] == PaymentStatus.PENDING_CONFIRMATION.value
 
 
 def test_invoice_billed_snapshot_correctness(
@@ -341,3 +802,10 @@ def test_public_invoice_fetch_by_token(
     assert response.status_code == 200
     assert response.json()["id"] == generate_response.json()["id"]
     assert response.json()["public_token"] == public_token
+
+
+def test_public_invoice_fetch_by_unknown_token_returns_404(client):
+    response = client.get("/api/v1/invoices/public/not-found-token")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Invoice not found."}

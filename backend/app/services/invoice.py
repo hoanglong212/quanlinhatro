@@ -1,5 +1,5 @@
 import calendar
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.contract import Contract
-from app.models.enums import InvoiceItemType, PaymentStatus
+from app.models.enums import ContractStatus, InvoiceItemType, PaymentStatus
 from app.models.invoice import Invoice
 from app.models.invoice_item import InvoiceItem
 from app.models.meter_reading import MeterReading
@@ -24,7 +24,7 @@ class InvoiceRoomNotFoundError(Exception):
     pass
 
 
-class InvoiceActiveContractNotFoundError(Exception):
+class InvoiceBillableContractNotFoundError(Exception):
     pass
 
 
@@ -37,6 +37,10 @@ class InvoiceMeterReadingInvalidError(Exception):
 
 
 class InvoiceDuplicateMonthError(Exception):
+    pass
+
+
+class InvoicePaymentTransitionError(Exception):
     pass
 
 
@@ -61,11 +65,15 @@ def _get_contract_for_period(
     period_start: date,
     period_end: date,
 ) -> Contract | None:
+    # MVP policy: select the contract billable for the requested month.
+    # Ended contracts remain billable for months they covered.
+    # Cancelled contracts are never billable.
     statement = select(Contract).where(
         Contract.room_id == room_id,
+        Contract.status.in_((ContractStatus.ACTIVE, ContractStatus.ENDED)),
         Contract.start_date <= period_end,
         (Contract.end_date.is_(None) | (Contract.end_date >= period_start)),
-    )
+    ).order_by(Contract.start_date.desc(), Contract.id.desc())
     return db.scalar(statement)
 
 
@@ -156,7 +164,7 @@ def generate_invoice(
 
     contract = _get_contract_for_period(db, room.id, period_start, period_end)
     if contract is None:
-        raise InvoiceActiveContractNotFoundError
+        raise InvoiceBillableContractNotFoundError
 
     meter_reading = _get_meter_reading(db, room.id, period_start, period_end)
     if meter_reading is None:
@@ -170,6 +178,11 @@ def generate_invoice(
             meter_reading.water_previous_value,
             meter_reading.water_current_value,
         )
+    ):
+        raise InvoiceMeterReadingInvalidError
+    if (
+        meter_reading.electricity_current_value < meter_reading.electricity_previous_value
+        or meter_reading.water_current_value < meter_reading.water_previous_value
     ):
         raise InvoiceMeterReadingInvalidError
 
@@ -187,6 +200,7 @@ def generate_invoice(
         period_end=period_end,
         due_date=payload.due_date,
         payment_status=PaymentStatus.UNPAID,
+        tenant_id_snapshot=contract.tenant_id,
         room_name_snapshot=room.name,
         tenant_name_snapshot=contract.tenant_name,
         tenant_phone_snapshot=contract.tenant_phone or "",
@@ -233,6 +247,44 @@ def get_invoice_detail(db: Session, owner: User, invoice_id: int) -> Invoice | N
         .where(Invoice.id == invoice_id, Room.owner_id == owner.id)
     )
     return db.scalar(statement)
+
+
+def _get_invoice_for_tenant(db: Session, tenant: User, invoice_id: int) -> Invoice | None:
+    statement = select(Invoice).where(
+        Invoice.id == invoice_id,
+        Invoice.tenant_id_snapshot == tenant.id,
+    )
+    return db.scalar(statement)
+
+
+def mark_invoice_paid(db: Session, tenant: User, invoice_id: int) -> Invoice | None:
+    invoice = _get_invoice_for_tenant(db, tenant, invoice_id)
+    if invoice is None:
+        return None
+
+    if invoice.payment_status != PaymentStatus.UNPAID:
+        raise InvoicePaymentTransitionError
+
+    invoice.payment_status = PaymentStatus.PENDING_CONFIRMATION
+    invoice.payment_marked_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(invoice)
+    return invoice
+
+
+def confirm_invoice_payment(db: Session, owner: User, invoice_id: int) -> Invoice | None:
+    invoice = get_invoice_detail(db, owner, invoice_id)
+    if invoice is None:
+        return None
+
+    if invoice.payment_status != PaymentStatus.PENDING_CONFIRMATION:
+        raise InvoicePaymentTransitionError
+
+    invoice.payment_status = PaymentStatus.PAID
+    invoice.paid_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(invoice)
+    return invoice
 
 
 def get_public_invoice(db: Session, public_token: str) -> Invoice | None:

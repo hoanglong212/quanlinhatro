@@ -1,3 +1,4 @@
+
 import secrets
 from datetime import datetime, date
 from decimal import Decimal
@@ -63,6 +64,8 @@ class Invoice(TimestampMixin, Base):
     )
     payment_marked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Immutable tenant identity used for payment authorization.
+    tenant_id_snapshot: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     room_name_snapshot: Mapped[str] = mapped_column(String(100), nullable=False)
     tenant_name_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     tenant_phone_snapshot: Mapped[str] = mapped_column(String(32), nullable=False)
