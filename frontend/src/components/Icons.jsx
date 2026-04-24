@@ -97,6 +97,34 @@ export function EditIcon({ className }) {
   );
 }
 
+export function BuildingIcon({ className }) {
+  return (
+    <SvgIcon className={className}>
+      <path
+        d="M4 20V7.5A1.5 1.5 0 0 1 5.5 6H10v14H4Zm10 0V4.5A1.5 1.5 0 0 1 15.5 3h3A1.5 1.5 0 0 1 20 4.5V20h-6ZM7 9.5h1M7 13h1m9-5.5h1M17 11h1M7 16.5h1M17 14.5h1"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
+    </SvgIcon>
+  );
+}
+
+export function CalendarIcon({ className }) {
+  return (
+    <SvgIcon className={className}>
+      <path
+        d="M7 4v3M17 4v3M5 9h14M6.5 6h11A1.5 1.5 0 0 1 19 7.5v10A1.5 1.5 0 0 1 17.5 19h-11A1.5 1.5 0 0 1 5 17.5v-10A1.5 1.5 0 0 1 6.5 6Z"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
+    </SvgIcon>
+  );
+}
+
 export function ExternalLinkIcon({ className }) {
   return (
     <SvgIcon className={className}>
@@ -176,6 +204,34 @@ export function LogOutIcon({ className }) {
     <SvgIcon className={className}>
       <path
         d="M10 6H6v12h4M14 8l4 4-4 4M18 12H9"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
+    </SvgIcon>
+  );
+}
+
+export function MenuIcon({ className }) {
+  return (
+    <SvgIcon className={className}>
+      <path
+        d="M4 7h16M4 12h16M4 17h16"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
+    </SvgIcon>
+  );
+}
+
+export function LayoutGridIcon({ className }) {
+  return (
+    <SvgIcon className={className}>
+      <path
+        d="M4 5.5A1.5 1.5 0 0 1 5.5 4h5A1.5 1.5 0 0 1 12 5.5v5A1.5 1.5 0 0 1 10.5 12h-5A1.5 1.5 0 0 1 4 10.5v-5ZM12 5.5A1.5 1.5 0 0 1 13.5 4h5A1.5 1.5 0 0 1 20 5.5v5a1.5 1.5 0 0 1-1.5 1.5h-5a1.5 1.5 0 0 1-1.5-1.5v-5ZM4 13.5A1.5 1.5 0 0 1 5.5 12h5a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 4 18.5v-5ZM12 16h8"
         stroke="currentColor"
         strokeLinecap="round"
         strokeLinejoin="round"

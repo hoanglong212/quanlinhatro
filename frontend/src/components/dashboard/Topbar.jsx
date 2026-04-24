@@ -1,66 +1,74 @@
-import { NavLink } from "react-router-dom";
+import { useMemo } from "react";
+import { useLocation } from "react-router-dom";
 
 import { getInitials } from "../../lib/formatters";
-import { LogOutIcon } from "../Icons";
+import { CalendarIcon, LogOutIcon, MenuIcon } from "../Icons";
 import { Button } from "../ui/button";
+import { getActiveDashboardItem } from "./navigation";
 
-const mobileItems = [
-  { label: "Tổng quan", to: "/" },
-  { label: "Phòng", to: "/rooms" },
-  { label: "Hợp đồng", to: "/contracts" },
-  { label: "Điện nước", to: "/meter-readings" },
-  { label: "Hóa đơn", to: "/invoices" },
-  { label: "Ghi chú", to: "/maintenance-notes" },
-];
+const dayFormatter = new Intl.DateTimeFormat("vi-VN", {
+  day: "numeric",
+  month: "long",
+  weekday: "long",
+  year: "numeric",
+});
 
-export function Topbar({ onLogout, user }) {
+export function Topbar({ onLogout, onOpenNavigation, user }) {
+  const location = useLocation();
+  const activeItem = useMemo(
+    () => getActiveDashboardItem(location.pathname),
+    [location.pathname],
+  );
+
   return (
-    <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-gray-50/85 backdrop-blur">
-      <div className="mx-auto flex min-h-20 max-w-[1200px] flex-col justify-center gap-4 px-4 py-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 lg:hidden">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-600 text-sm font-bold text-white">
-              TL
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-slate-950">TroLy</p>
-              <p className="text-xs text-slate-500">Quản lý nhà trọ</p>
-            </div>
-          </div>
+    <header className="sticky top-0 z-30 border-b border-white/55 bg-[rgba(245,247,251,0.8)] backdrop-blur-2xl">
+      <div className="mx-auto flex max-w-[1380px] items-center gap-4 px-4 py-4 sm:px-6 lg:px-8">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <Button
+            aria-label="Mở điều hướng"
+            className="lg:hidden"
+            onClick={onOpenNavigation}
+            size="icon"
+            variant="secondary"
+          >
+            <MenuIcon className="h-5 w-5" />
+          </Button>
 
-          <div className="ml-auto flex items-center gap-3">
-            <div className="hidden items-center gap-3 rounded-2xl border border-slate-200 bg-white py-1.5 pl-2 pr-3 shadow-sm sm:flex">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-xs font-semibold text-white">
-                {getInitials(user?.full_name, user?.email)}
-              </div>
-              <div className="max-w-44">
-                <p className="truncate text-sm font-semibold text-slate-900">{user?.full_name}</p>
-                <p className="truncate text-xs text-slate-500">{user?.email}</p>
-              </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-slate-400">
+              Bảng điều khiển
+            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <h1 className="truncate text-xl font-semibold tracking-tight text-slate-950 sm:text-[1.7rem]">
+                {activeItem.label}
+              </h1>
+              <span className="hidden items-center gap-2 rounded-full border border-white/80 bg-white/80 px-3 py-1 text-xs font-medium text-slate-500 shadow-[0_12px_30px_-24px_rgba(15,23,42,0.45)] sm:inline-flex">
+                <CalendarIcon className="h-4 w-4" />
+                {dayFormatter.format(new Date())}
+              </span>
             </div>
-            <Button onClick={onLogout} variant="secondary">
-              <LogOutIcon />
-              Đăng xuất
-            </Button>
+            <p className="hidden max-w-2xl text-sm leading-6 text-slate-500 lg:block">
+              {activeItem.description}
+            </p>
           </div>
         </div>
 
-        <nav className="flex gap-2 overflow-x-auto lg:hidden">
-          {mobileItems.map((item) => (
-            <NavLink
-              className={({ isActive }) =>
-                `whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium transition ${
-                  isActive ? "bg-blue-50 text-blue-700" : "text-slate-600 hover:bg-slate-100"
-                }`
-              }
-              end={item.to === "/"}
-              key={item.label}
-              to={item.to}
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
+        <div className="flex items-center gap-2 sm:gap-3">
+          <div className="hidden items-center gap-3 rounded-[24px] border border-white/75 bg-white/90 px-3 py-2 shadow-[0_18px_38px_-28px_rgba(15,23,42,0.45)] md:flex">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-950 text-sm font-semibold text-white">
+              {getInitials(user?.full_name, user?.email)}
+            </div>
+            <div className="max-w-48">
+              <p className="truncate text-sm font-semibold text-slate-950">{user?.full_name}</p>
+              <p className="truncate text-xs text-slate-500">{user?.email}</p>
+            </div>
+          </div>
+
+          <Button onClick={onLogout} size="sm" variant="secondary">
+            <LogOutIcon className="h-4 w-4" />
+            Đăng xuất
+          </Button>
+        </div>
       </div>
     </header>
   );
