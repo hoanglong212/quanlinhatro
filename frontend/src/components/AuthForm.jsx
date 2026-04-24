@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { Button } from "./ui/button";
+
 export function AuthForm({ mode, onSubmit, isSubmitting, error }) {
   const [formData, setFormData] = useState({
     full_name: "",
@@ -30,12 +32,12 @@ export function AuthForm({ mode, onSubmit, isSubmitting, error }) {
     <form className="grid gap-4" onSubmit={handleSubmit}>
       {isRegister ? (
         <label className="grid gap-2">
-          <span className="text-sm font-medium text-slate-600">Full name</span>
+          <span className="text-sm font-medium text-slate-600">Họ và tên</span>
           <input
             className="input-field"
             name="full_name"
             type="text"
-            placeholder="Tran Minh Quan"
+          placeholder="Nguyễn Văn An"
             required
             value={formData.full_name}
             onChange={handleChange}
@@ -57,12 +59,12 @@ export function AuthForm({ mode, onSubmit, isSubmitting, error }) {
       </label>
 
       <label className="grid gap-2">
-        <span className="text-sm font-medium text-slate-600">Password</span>
+        <span className="text-sm font-medium text-slate-600">Mật khẩu</span>
         <input
           className="input-field"
           name="password"
           type="password"
-          placeholder="At least 6 characters"
+          placeholder="Ít nhất 6 ký tự"
           required
           minLength={6}
           value={formData.password}
@@ -76,9 +78,9 @@ export function AuthForm({ mode, onSubmit, isSubmitting, error }) {
         </div>
       ) : null}
 
-      <button className="primary-button mt-2" disabled={isSubmitting} type="submit">
-        {isSubmitting ? "Please wait..." : isRegister ? "Create account" : "Sign in"}
-      </button>
+      <Button className="mt-2 w-full" disabled={isSubmitting} type="submit">
+        {isSubmitting ? "Vui lòng chờ..." : isRegister ? "Tạo tài khoản" : "Đăng nhập"}
+      </Button>
     </form>
   );
 }

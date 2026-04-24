@@ -105,6 +105,22 @@ def _validate_reading_values(
         raise MeterReadingInvalidValueError
 
 
+def _get_latest_reading_before_period(
+    db: Session,
+    room_id: int,
+    period_start: date,
+) -> MeterReading | None:
+    statement = (
+        select(MeterReading)
+        .where(
+            MeterReading.room_id == room_id,
+            MeterReading.period_end < period_start,
+        )
+        .order_by(MeterReading.period_end.desc(), MeterReading.id.desc())
+    )
+    return db.scalar(statement)
+
+
 def _meter_reading_has_invoices(db: Session, reading_id: int) -> bool:
     invoice_id = db.scalar(select(Invoice.id).where(Invoice.meter_reading_id == reading_id))
     return invoice_id is not None
@@ -123,13 +139,31 @@ def create_meter_reading(
     if _duplicate_month_exists(db, room.id, period_start, period_end):
         raise MeterReadingDuplicateMonthError
 
+    previous_electric = payload.previous_electric
+    previous_water = payload.previous_water
+    if previous_electric is None or previous_water is None:
+        previous_reading = _get_latest_reading_before_period(db, room.id, period_start)
+        if previous_reading is None:
+            raise MeterReadingInvalidValueError
+        if previous_electric is None:
+            previous_electric = previous_reading.electricity_current_value
+        if previous_water is None:
+            previous_water = previous_reading.water_current_value
+
+    _validate_reading_values(
+        previous_electric,
+        payload.current_electric,
+        previous_water,
+        payload.current_water,
+    )
+
     reading = MeterReading(
         room_id=room.id,
         period_start=period_start,
         period_end=period_end,
-        electricity_previous_value=payload.previous_electric,
+        electricity_previous_value=previous_electric,
         electricity_current_value=payload.current_electric,
-        water_previous_value=payload.previous_water,
+        water_previous_value=previous_water,
         water_current_value=payload.current_water,
         note=payload.note,
     )

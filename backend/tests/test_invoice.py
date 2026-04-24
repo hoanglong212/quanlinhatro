@@ -1,11 +1,14 @@
 from datetime import date
 from decimal import Decimal
+from urllib.parse import parse_qs, urlparse
 
+from app.core.config import settings
 from app.core.security import get_password_hash
 from app.models.contract import Contract
 from app.models.enums import ContractStatus, InvoiceItemType, PaymentStatus, UserRole
 from app.models.meter_reading import MeterReading
 from app.models.user import User
+from app.services.vnpay import _sign_vnpay_params
 
 
 def _meter_reading_payload(room_id: int, **overrides):
@@ -29,6 +32,14 @@ def _generate_invoice_payload(room_id: int, **overrides):
     }
     payload.update(overrides)
     return payload
+
+
+def _configure_vnpay(monkeypatch):
+    monkeypatch.setattr(settings, "VNPAY_TMN_CODE", "DEMOV210")
+    monkeypatch.setattr(settings, "VNPAY_HASH_SECRET", "test-vnpay-secret")
+    monkeypatch.setattr(settings, "VNPAY_PAYMENT_URL", "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html")
+    monkeypatch.setattr(settings, "VNPAY_RETURN_URL", "http://testserver/api/v1/invoices/vnpay-return")
+    monkeypatch.setattr(settings, "VNPAY_BANK_CODE", "VNPAYQR")
 
 
 def _prepare_invoice_dependencies(
@@ -804,8 +815,274 @@ def test_public_invoice_fetch_by_token(
     assert response.json()["public_token"] == public_token
 
 
+def test_public_invoice_mark_paid_by_token(
+    client,
+    create_user,
+    create_room,
+    create_contract,
+    auth_headers,
+):
+    _, _, room, _, _, headers = _prepare_invoice_dependencies(
+        client,
+        create_user,
+        create_room,
+        create_contract,
+        auth_headers,
+    )
+    generate_response = client.post(
+        "/api/v1/invoices/generate",
+        json=_generate_invoice_payload(room.id),
+        headers=headers,
+    )
+    public_token = generate_response.json()["public_token"]
+
+    response = client.post(f"/api/v1/invoices/public/{public_token}/mark-paid")
+
+    assert generate_response.status_code == 201
+    assert response.status_code == 200
+    assert response.json()["id"] == generate_response.json()["id"]
+    assert response.json()["payment_status"] == PaymentStatus.PENDING_CONFIRMATION.value
+
+
+def test_public_invoice_mark_paid_invalid_transition_returns_422(
+    client,
+    create_user,
+    create_room,
+    create_contract,
+    auth_headers,
+):
+    _, _, room, _, _, headers = _prepare_invoice_dependencies(
+        client,
+        create_user,
+        create_room,
+        create_contract,
+        auth_headers,
+    )
+    generate_response = client.post(
+        "/api/v1/invoices/generate",
+        json=_generate_invoice_payload(room.id),
+        headers=headers,
+    )
+    public_token = generate_response.json()["public_token"]
+
+    first_response = client.post(f"/api/v1/invoices/public/{public_token}/mark-paid")
+    second_response = client.post(f"/api/v1/invoices/public/{public_token}/mark-paid")
+
+    assert generate_response.status_code == 201
+    assert first_response.status_code == 200
+    assert second_response.status_code == 422
+    assert second_response.json() == {"detail": "Invalid payment status transition."}
+
+
+def test_public_invoice_mark_paid_unknown_token_returns_404(client):
+    response = client.post("/api/v1/invoices/public/not-found-token/mark-paid")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Invoice not found."}
+
+
 def test_public_invoice_fetch_by_unknown_token_returns_404(client):
     response = client.get("/api/v1/invoices/public/not-found-token")
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Invoice not found."}
+
+
+def test_owner_can_create_vnpay_payment_url(
+    client,
+    create_user,
+    create_room,
+    create_contract,
+    auth_headers,
+    monkeypatch,
+):
+    _configure_vnpay(monkeypatch)
+    _, _, room, _, _, headers = _prepare_invoice_dependencies(
+        client,
+        create_user,
+        create_room,
+        create_contract,
+        auth_headers,
+    )
+    generate_response = client.post(
+        "/api/v1/invoices/generate",
+        json=_generate_invoice_payload(room.id),
+        headers=headers,
+    )
+    invoice_id = generate_response.json()["id"]
+
+    response = client.post(f"/api/v1/invoices/{invoice_id}/vnpay-payment", headers=headers)
+
+    assert generate_response.status_code == 201
+    assert response.status_code == 200
+    body = response.json()
+    assert body["payment_url"].startswith("https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?")
+    assert body["qr_payload"] == body["payment_url"]
+    assert body["amount"] == "3825000.00"
+    params = parse_qs(urlparse(body["payment_url"]).query)
+    assert params["vnp_TmnCode"] == ["DEMOV210"]
+    assert params["vnp_BankCode"] == ["VNPAYQR"]
+    assert params["vnp_Amount"] == ["382500000"]
+    assert params["vnp_SecureHash"][0]
+
+
+def test_public_invoice_can_create_vnpay_payment_url(
+    client,
+    create_user,
+    create_room,
+    create_contract,
+    auth_headers,
+    monkeypatch,
+):
+    _configure_vnpay(monkeypatch)
+    _, _, room, _, _, headers = _prepare_invoice_dependencies(
+        client,
+        create_user,
+        create_room,
+        create_contract,
+        auth_headers,
+    )
+    generate_response = client.post(
+        "/api/v1/invoices/generate",
+        json=_generate_invoice_payload(room.id),
+        headers=headers,
+    )
+    public_token = generate_response.json()["public_token"]
+
+    response = client.post(f"/api/v1/invoices/public/{public_token}/vnpay-payment")
+
+    assert generate_response.status_code == 201
+    assert response.status_code == 200
+    assert response.json()["amount"] == "3825000.00"
+    assert "vnp_SecureHash=" in response.json()["payment_url"]
+
+
+def test_vnpay_payment_missing_configuration_returns_422(
+    client,
+    create_user,
+    create_room,
+    create_contract,
+    auth_headers,
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "VNPAY_TMN_CODE", "")
+    monkeypatch.setattr(settings, "VNPAY_HASH_SECRET", "")
+    _, _, room, _, _, headers = _prepare_invoice_dependencies(
+        client,
+        create_user,
+        create_room,
+        create_contract,
+        auth_headers,
+    )
+    generate_response = client.post(
+        "/api/v1/invoices/generate",
+        json=_generate_invoice_payload(room.id),
+        headers=headers,
+    )
+    invoice_id = generate_response.json()["id"]
+
+    response = client.post(f"/api/v1/invoices/{invoice_id}/vnpay-payment", headers=headers)
+
+    assert generate_response.status_code == 201
+    assert response.status_code == 422
+    assert response.json() == {"detail": "VNPay payment is not configured."}
+
+
+def test_vnpay_return_marks_invoice_paid_after_verified_success(
+    client,
+    create_user,
+    create_room,
+    create_contract,
+    auth_headers,
+    monkeypatch,
+):
+    _configure_vnpay(monkeypatch)
+    _, _, room, _, _, headers = _prepare_invoice_dependencies(
+        client,
+        create_user,
+        create_room,
+        create_contract,
+        auth_headers,
+    )
+    generate_response = client.post(
+        "/api/v1/invoices/generate",
+        json=_generate_invoice_payload(room.id),
+        headers=headers,
+    )
+    invoice_id = generate_response.json()["id"]
+    payment_response = client.post(f"/api/v1/invoices/{invoice_id}/vnpay-payment", headers=headers)
+    payment_params = {
+        key: values[0]
+        for key, values in parse_qs(urlparse(payment_response.json()["payment_url"]).query).items()
+    }
+    return_params = {
+        "vnp_Amount": payment_params["vnp_Amount"],
+        "vnp_BankCode": "NCB",
+        "vnp_BankTranNo": "VNPAY20260101001",
+        "vnp_CardType": "ATM",
+        "vnp_OrderInfo": payment_params["vnp_OrderInfo"],
+        "vnp_PayDate": "20260101120000",
+        "vnp_ResponseCode": "00",
+        "vnp_TmnCode": payment_params["vnp_TmnCode"],
+        "vnp_TransactionNo": "123456",
+        "vnp_TransactionStatus": "00",
+        "vnp_TxnRef": payment_params["vnp_TxnRef"],
+    }
+    return_params["vnp_SecureHash"] = _sign_vnpay_params(return_params)
+
+    response = client.get("/api/v1/invoices/vnpay-return", params=return_params)
+    invoice_response = client.get(f"/api/v1/invoices/{invoice_id}", headers=headers)
+
+    assert generate_response.status_code == 201
+    assert payment_response.status_code == 200
+    assert response.status_code == 200
+    assert response.json()["success"] is True
+    assert response.json()["payment_status"] == PaymentStatus.PAID.value
+    assert invoice_response.json()["payment_status"] == PaymentStatus.PAID.value
+    assert invoice_response.json()["paid_at"] is not None
+
+
+def test_vnpay_return_rejects_invalid_signature(
+    client,
+    create_user,
+    create_room,
+    create_contract,
+    auth_headers,
+    monkeypatch,
+):
+    _configure_vnpay(monkeypatch)
+    _, _, room, _, _, headers = _prepare_invoice_dependencies(
+        client,
+        create_user,
+        create_room,
+        create_contract,
+        auth_headers,
+    )
+    generate_response = client.post(
+        "/api/v1/invoices/generate",
+        json=_generate_invoice_payload(room.id),
+        headers=headers,
+    )
+    invoice_id = generate_response.json()["id"]
+    payment_response = client.post(f"/api/v1/invoices/{invoice_id}/vnpay-payment", headers=headers)
+    payment_params = {
+        key: values[0]
+        for key, values in parse_qs(urlparse(payment_response.json()["payment_url"]).query).items()
+    }
+
+    response = client.get(
+        "/api/v1/invoices/vnpay-return",
+        params={
+            "vnp_Amount": payment_params["vnp_Amount"],
+            "vnp_ResponseCode": "00",
+            "vnp_TmnCode": payment_params["vnp_TmnCode"],
+            "vnp_TransactionStatus": "00",
+            "vnp_TxnRef": payment_params["vnp_TxnRef"],
+            "vnp_SecureHash": "bad-signature",
+        },
+    )
+
+    assert generate_response.status_code == 201
+    assert payment_response.status_code == 200
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Invalid VNPay signature."}

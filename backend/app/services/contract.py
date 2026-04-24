@@ -1,9 +1,11 @@
 from datetime import date
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.security import get_password_hash
 from app.models.contract import Contract
 from app.models.enums import ContractStatus, UserRole
 from app.models.invoice import Invoice
@@ -14,6 +16,7 @@ from app.schemas.contract import ContractCreate, ContractUpdate
 from app.services.db_errors import (
     is_active_contract_conflict_error,
     is_contract_delete_conflict_error,
+    is_duplicate_email_error,
 )
 
 
@@ -26,6 +29,10 @@ class ContractTenantNotFoundError(Exception):
 
 
 class ContractTenantRoleError(Exception):
+    pass
+
+
+class ContractTenantEmailAlreadyExistsError(Exception):
     pass
 
 
@@ -93,6 +100,51 @@ def _apply_tenant_snapshot(contract: Contract, tenant: User) -> None:
     contract.tenant_email = tenant.email
 
 
+def _normalize_email(email: str) -> str:
+    return email.strip().lower()
+
+
+def _build_generated_tenant_email(name: str | None) -> str:
+    slug = "".join(char for char in (name or "tenant").strip().lower() if char.isalnum()) or "tenant"
+    return f"{slug}-{uuid4().hex[:10]}@tenant.local"
+
+
+def _get_user_by_email(db: Session, email: str) -> User | None:
+    return db.scalar(select(User).where(User.email == _normalize_email(email)))
+
+
+def _create_tenant_for_contract(db: Session, payload: ContractCreate) -> User:
+    if payload.tenant_email:
+        existing_user = _get_user_by_email(db, payload.tenant_email)
+        if existing_user is not None:
+            if existing_user.role != UserRole.TENANT:
+                raise ContractTenantEmailAlreadyExistsError
+            return existing_user
+
+    email = (
+        _normalize_email(payload.tenant_email)
+        if payload.tenant_email
+        else _build_generated_tenant_email(payload.tenant_name)
+    )
+    tenant = User(
+        full_name=payload.tenant_name or "Tenant",
+        email=email,
+        phone=payload.tenant_phone,
+        password_hash=get_password_hash(uuid4().hex),
+        role=UserRole.TENANT,
+        is_active=True,
+    )
+    db.add(tenant)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        if is_duplicate_email_error(exc):
+            raise ContractTenantEmailAlreadyExistsError from exc
+        raise
+    return tenant
+
+
 def _active_contract_exists(
     db: Session,
     room_id: int,
@@ -138,13 +190,27 @@ def create_contract(db: Session, owner: User, payload: ContractCreate) -> Contra
     if room is None:
         raise ContractRoomNotFoundError
 
-    tenant = _get_valid_tenant(db, payload.tenant_id)
+    if payload.tenant_id is not None:
+        tenant = _get_valid_tenant(db, payload.tenant_id)
+    else:
+        tenant = _create_tenant_for_contract(db, payload)
     _validate_date_range(payload.start_date, payload.end_date)
 
     if payload.status == ContractStatus.ACTIVE and _active_contract_exists(db, room.id):
         raise ContractActiveAlreadyExistsError
 
-    contract = Contract(**payload.model_dump())
+    contract = Contract(
+        room_id=room.id,
+        tenant_id=tenant.id,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        status=payload.status,
+        monthly_rent=payload.monthly_rent,
+        deposit_amount=payload.deposit_amount,
+        electricity_unit_price=payload.electricity_unit_price,
+        water_unit_price=payload.water_unit_price,
+        note=payload.note,
+    )
     _apply_tenant_snapshot(contract, tenant)
     db.add(contract)
 
@@ -152,6 +218,8 @@ def create_contract(db: Session, owner: User, payload: ContractCreate) -> Contra
         db.commit()
     except IntegrityError as exc:
         db.rollback()
+        if is_duplicate_email_error(exc):
+            raise ContractTenantEmailAlreadyExistsError from exc
         if is_active_contract_conflict_error(exc):
             raise ContractActiveAlreadyExistsError from exc
         raise

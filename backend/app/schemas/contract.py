@@ -7,9 +7,8 @@ from app.models.enums import ContractStatus
 from app.schemas.common import MoneyAmount, SchemaModel, TimestampedReadModel
 
 
-class ContractBase(SchemaModel):
+class ContractFinancialBase(SchemaModel):
     room_id: int
-    tenant_id: int
     start_date: date
     end_date: date | None = None
     status: ContractStatus = ContractStatus.ACTIVE
@@ -20,14 +19,23 @@ class ContractBase(SchemaModel):
     note: str | None = None
 
     @model_validator(mode="after")
-    def validate_date_range(self) -> "ContractBase":
+    def validate_date_range(self) -> "ContractFinancialBase":
         if self.end_date is not None and self.end_date < self.start_date:
             raise ValueError("end_date must be greater than or equal to start_date")
         return self
 
 
-class ContractCreate(ContractBase):
-    pass
+class ContractCreate(ContractFinancialBase):
+    tenant_id: int | None = None
+    tenant_name: str | None = None
+    tenant_phone: str | None = None
+    tenant_email: EmailStr | None = None
+
+    @model_validator(mode="after")
+    def validate_tenant_source(self) -> "ContractCreate":
+        if self.tenant_id is None and not self.tenant_name:
+            raise ValueError("tenant_name is required when tenant_id is not provided")
+        return self
 
 
 class ContractUpdate(SchemaModel):

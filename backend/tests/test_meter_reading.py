@@ -39,6 +39,75 @@ def test_create_meter_reading_happy_path(client, create_user, create_room, auth_
     assert body["current_water"] == "30.00"
 
 
+def test_create_meter_reading_autofills_previous_values_from_latest_reading(
+    client,
+    create_user,
+    create_room,
+    auth_headers,
+):
+    owner = create_user(email="owner@example.com")
+    room = create_room(owner_id=owner.id, name="M101A")
+    headers = auth_headers(owner.email)
+    january_response = client.post(
+        "/api/v1/meter-readings",
+        json=_meter_reading_payload(
+            room.id,
+            month="2026-01",
+            previous_electric="100.00",
+            current_electric="150.00",
+            previous_water="20.00",
+            current_water="30.00",
+        ),
+        headers=headers,
+    )
+
+    february_response = client.post(
+        "/api/v1/meter-readings",
+        json=_meter_reading_payload(
+            room.id,
+            month="2026-02",
+            previous_electric=None,
+            previous_water=None,
+            current_electric="170.00",
+            current_water="40.00",
+        ),
+        headers=headers,
+    )
+
+    assert january_response.status_code == 201
+    assert february_response.status_code == 201
+    assert february_response.json()["previous_electric"] == "150.00"
+    assert february_response.json()["previous_water"] == "30.00"
+    assert february_response.json()["current_electric"] == "170.00"
+    assert february_response.json()["current_water"] == "40.00"
+
+
+def test_create_meter_reading_without_previous_values_fails_when_no_history(
+    client,
+    create_user,
+    create_room,
+    auth_headers,
+):
+    owner = create_user(email="owner@example.com")
+    room = create_room(owner_id=owner.id, name="M101B")
+
+    response = client.post(
+        "/api/v1/meter-readings",
+        json=_meter_reading_payload(
+            room.id,
+            month="2026-01",
+            previous_electric=None,
+            previous_water=None,
+        ),
+        headers=auth_headers(owner.email),
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "Current readings must be greater than or equal to previous readings."
+    }
+
+
 def test_unauthenticated_access_to_meter_reading_endpoints_returns_401(client):
     requests = [
         ("post", "/api/v1/meter-readings", _meter_reading_payload(1)),

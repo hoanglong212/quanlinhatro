@@ -15,6 +15,15 @@ from app.models.room import Room
 from app.models.user import User
 from app.schemas.invoice import InvoiceGenerateRequest
 from app.services.db_errors import is_duplicate_invoice_period_error
+from app.services.vnpay import (
+    VnpayConfigurationError,
+    VnpayPayment,
+    VnpayReturn,
+    VnpaySignatureError,
+    VnpayTxnRefError,
+    create_vnpay_payment,
+    verify_vnpay_return,
+)
 
 MONEY_QUANTUM = Decimal("0.01")
 ONE_MONTH = Decimal("1.00")
@@ -41,6 +50,22 @@ class InvoiceDuplicateMonthError(Exception):
 
 
 class InvoicePaymentTransitionError(Exception):
+    pass
+
+
+class InvoicePaymentConfigurationError(Exception):
+    pass
+
+
+class InvoicePaymentAmountError(Exception):
+    pass
+
+
+class InvoicePaymentSignatureError(Exception):
+    pass
+
+
+class InvoicePaymentReferenceError(Exception):
     pass
 
 
@@ -262,6 +287,18 @@ def mark_invoice_paid(db: Session, tenant: User, invoice_id: int) -> Invoice | N
     if invoice is None:
         return None
 
+    return _mark_invoice_pending_confirmation(db, invoice)
+
+
+def mark_public_invoice_paid(db: Session, public_token: str) -> Invoice | None:
+    invoice = get_public_invoice(db, public_token)
+    if invoice is None:
+        return None
+
+    return _mark_invoice_pending_confirmation(db, invoice)
+
+
+def _mark_invoice_pending_confirmation(db: Session, invoice: Invoice) -> Invoice:
     if invoice.payment_status != PaymentStatus.UNPAID:
         raise InvoicePaymentTransitionError
 
@@ -290,3 +327,83 @@ def confirm_invoice_payment(db: Session, owner: User, invoice_id: int) -> Invoic
 def get_public_invoice(db: Session, public_token: str) -> Invoice | None:
     statement = select(Invoice).where(Invoice.public_token == public_token)
     return db.scalar(statement)
+
+
+def _create_vnpay_payment_for_invoice(invoice: Invoice, client_ip: str) -> VnpayPayment:
+    if invoice.payment_status == PaymentStatus.PAID:
+        raise InvoicePaymentTransitionError
+
+    if invoice.total_amount <= Decimal("0.00"):
+        raise InvoicePaymentAmountError
+
+    try:
+        return create_vnpay_payment(
+            amount=invoice.total_amount,
+            client_ip=client_ip,
+            invoice_id=invoice.id,
+            invoice_number=invoice.invoice_number,
+        )
+    except VnpayConfigurationError as exc:
+        raise InvoicePaymentConfigurationError from exc
+
+
+def create_owner_vnpay_payment(
+    db: Session,
+    owner: User,
+    invoice_id: int,
+    client_ip: str,
+) -> VnpayPayment | None:
+    invoice = get_invoice_detail(db, owner, invoice_id)
+    if invoice is None:
+        return None
+
+    return _create_vnpay_payment_for_invoice(invoice, client_ip)
+
+
+def create_public_vnpay_payment(
+    db: Session,
+    public_token: str,
+    client_ip: str,
+) -> VnpayPayment | None:
+    invoice = get_public_invoice(db, public_token)
+    if invoice is None:
+        return None
+
+    return _create_vnpay_payment_for_invoice(invoice, client_ip)
+
+
+def _mark_invoice_paid_from_gateway(db: Session, invoice: Invoice) -> Invoice:
+    if invoice.payment_status == PaymentStatus.PAID:
+        return invoice
+
+    now = datetime.now(timezone.utc)
+    invoice.payment_status = PaymentStatus.PAID
+    if invoice.payment_marked_at is None:
+        invoice.payment_marked_at = now
+    invoice.paid_at = now
+    db.commit()
+    db.refresh(invoice)
+    return invoice
+
+
+def handle_vnpay_return(db: Session, params: dict[str, str]) -> tuple[Invoice | None, VnpayReturn]:
+    try:
+        result = verify_vnpay_return(params)
+    except VnpayConfigurationError as exc:
+        raise InvoicePaymentConfigurationError from exc
+    except VnpaySignatureError as exc:
+        raise InvoicePaymentSignatureError from exc
+    except VnpayTxnRefError as exc:
+        raise InvoicePaymentReferenceError from exc
+
+    invoice = db.get(Invoice, result.invoice_id)
+    if invoice is None:
+        return None, result
+
+    if result.amount != invoice.total_amount:
+        raise InvoicePaymentAmountError
+
+    if result.success:
+        invoice = _mark_invoice_paid_from_gateway(db, invoice)
+
+    return invoice, result

@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   mysql:
     image: mysql:8.4
@@ -28,6 +26,13 @@ services:
     environment:
       DATABASE_URL: mysql+pymysql://troly:troly@mysql:3306/troly_db
       ENVIRONMENT: development
+      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-http://localhost:8000}
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
+      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
+      VNPAY_PAYMENT_URL: ${VNPAY_PAYMENT_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-http://localhost:8000/api/v1/invoices/vnpay-return}
+      VNPAY_BANK_CODE: ${VNPAY_BANK_CODE:-VNPAYQR}
+      VNPAY_PAYMENT_EXPIRE_MINUTES: ${VNPAY_PAYMENT_EXPIRE_MINUTES:-15}
     ports:
       - "8000:8000"
     depends_on:
@@ -35,7 +40,7 @@ services:
         condition: service_healthy
     volumes:
       - ./backend:/app
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 volumes:
   mysql_data:

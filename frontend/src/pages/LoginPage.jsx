@@ -22,14 +22,14 @@ export default function LoginPage() {
 
   return (
     <AuthLayout
-      eyebrow="Welcome back"
-      title="Sign in to TroLy"
-      description="Use the seeded MVP auth flow to test protected frontend and backend routes."
+      eyebrow="Chào mừng trở lại"
+      title="Đăng nhập TroLy"
+      description="Quản lý phòng, hợp đồng, chỉ số điện nước, hóa đơn và thanh toán trong một không gian gọn gàng."
       footer={
         <p className="text-sm text-slate-500">
-          Need an account?{" "}
-          <Link className="font-medium text-teal hover:text-ink" to="/register">
-            Create one
+          Chưa có tài khoản?{" "}
+          <Link className="font-medium text-blue-700 hover:text-blue-800" to="/register">
+            Tạo tài khoản
           </Link>
         </p>
       }
@@ -38,4 +38,3 @@ export default function LoginPage() {
     </AuthLayout>
   );
 }
-

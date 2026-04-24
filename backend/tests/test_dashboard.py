@@ -211,3 +211,17 @@ def test_tenant_cannot_access_dashboard_summary(client, create_user, auth_header
 
     assert response.status_code == 403
     assert response.json() == {"detail": "Not enough permissions."}
+
+def test_dashboard_summary_requires_auth(client):
+    response = client.get("/api/v1/dashboard/summary?month=2026-01")
+    assert response.status_code == 401
+
+
+def test_dashboard_summary_missing_month_returns_422(client, create_user, auth_headers):
+    owner = create_user(email="owner@example.com")
+
+    response = client.get(
+        "/api/v1/dashboard/summary",
+        headers=auth_headers(owner.email),
+    )
+    assert response.status_code == 422

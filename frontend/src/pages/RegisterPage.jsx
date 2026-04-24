@@ -22,14 +22,14 @@ export default function RegisterPage() {
 
   return (
     <AuthLayout
-      eyebrow="Create account"
-      title="Start the TroLy MVP"
-      description="Register once, receive a JWT-backed session, and land directly in the protected dashboard."
+      eyebrow="Tạo tài khoản"
+      title="Tạo không gian quản lý"
+      description="Đăng ký tài khoản chủ trọ để bắt đầu quản lý vận hành nhà trọ trên TroLy."
       footer={
         <p className="text-sm text-slate-500">
-          Already have an account?{" "}
-          <Link className="font-medium text-teal hover:text-ink" to="/login">
-            Sign in
+          Đã có tài khoản?{" "}
+          <Link className="font-medium text-blue-700 hover:text-blue-800" to="/login">
+            Đăng nhập
           </Link>
         </p>
       }
@@ -38,4 +38,3 @@ export default function RegisterPage() {
     </AuthLayout>
   );
 }
-

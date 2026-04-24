@@ -27,6 +27,14 @@ class Settings(BaseSettings):
 
     BACKEND_CORS_ORIGINS: list[str] = ["http://localhost:5173"]
 
+    PUBLIC_API_BASE_URL: str = "http://localhost:8000"
+    VNPAY_TMN_CODE: str = ""
+    VNPAY_HASH_SECRET: str = ""
+    VNPAY_PAYMENT_URL: str = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
+    VNPAY_RETURN_URL: str = ""
+    VNPAY_BANK_CODE: str = "VNPAYQR"
+    VNPAY_PAYMENT_EXPIRE_MINUTES: int = 15
+
     @computed_field
     @property
     def is_development(self) -> bool:

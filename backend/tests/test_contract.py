@@ -55,6 +55,82 @@ def test_create_contract_happy_path(client, create_user, create_room, auth_heade
     assert body["status"] == ContractStatus.ACTIVE.value
 
 
+def test_create_contract_auto_creates_tenant_when_tenant_id_missing(
+    client,
+    create_user,
+    create_room,
+    auth_headers,
+):
+    owner = create_user(email="owner@example.com")
+    room = create_room(owner_id=owner.id, name="A102")
+
+    payload = _contract_payload(room.id, 1)
+    payload["tenant_id"] = None
+    payload["tenant_name"] = "Tenant Auto"
+    payload["tenant_phone"] = "0900000000"
+    payload["tenant_email"] = "tenant-auto@example.com"
+
+    response = client.post("/api/v1/contracts", json=payload, headers=auth_headers(owner.email))
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["tenant_name"] == "Tenant Auto"
+    assert body["tenant_phone"] == "0900000000"
+    assert body["tenant_email"] == "tenant-auto@example.com"
+
+
+def test_create_contract_reuses_existing_tenant_email_when_tenant_id_missing(
+    client,
+    create_user,
+    create_room,
+    auth_headers,
+):
+    owner = create_user(email="owner@example.com")
+    tenant = create_user(
+        email="tenant-existing@example.com",
+        role=UserRole.TENANT,
+        full_name="Existing Tenant",
+        phone="0911111111",
+    )
+    room = create_room(owner_id=owner.id, name="A103")
+
+    payload = _contract_payload(room.id, 1)
+    payload["tenant_id"] = None
+    payload["tenant_name"] = "Ignored Tenant Name"
+    payload["tenant_phone"] = "0999999999"
+    payload["tenant_email"] = tenant.email
+
+    response = client.post("/api/v1/contracts", json=payload, headers=auth_headers(owner.email))
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["tenant_id"] == tenant.id
+    assert body["tenant_name"] == "Existing Tenant"
+    assert body["tenant_phone"] == "0911111111"
+    assert body["tenant_email"] == tenant.email
+
+
+def test_create_contract_returns_409_when_auto_tenant_email_belongs_to_owner(
+    client,
+    create_user,
+    create_room,
+    auth_headers,
+):
+    owner = create_user(email="owner@example.com")
+    room = create_room(owner_id=owner.id, name="A104")
+
+    payload = _contract_payload(room.id, 1)
+    payload["tenant_id"] = None
+    payload["tenant_name"] = "Tenant With Owner Email"
+    payload["tenant_phone"] = "0922222222"
+    payload["tenant_email"] = owner.email
+
+    response = client.post("/api/v1/contracts", json=payload, headers=auth_headers(owner.email))
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Tenant email already exists."}
+
+
 def test_unauthenticated_access_to_contract_endpoints_returns_401(client):
     payload = _contract_payload(1, 1)
     requests = [

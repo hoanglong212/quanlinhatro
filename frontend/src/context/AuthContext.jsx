@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 
-import { getProfile, loginUser, registerUser } from "../api/client";
+import { getProfile, loginUser, registerUser } from "../api/auth";
 
 const TOKEN_STORAGE_KEY = "troly_token";
 const AuthContext = createContext(null);
@@ -110,4 +110,3 @@ export function useAuth() {
 
   return context;
 }
-

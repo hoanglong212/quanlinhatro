@@ -90,3 +90,20 @@ class InvoiceRead(TimestampedReadModel):
 
 class InvoicePublicRead(InvoiceRead):
     pass
+
+
+class VnpayPaymentRead(SchemaModel):
+    payment_url: str
+    qr_payload: str
+    amount: MoneyAmount
+    invoice_number: str
+    expires_at: datetime
+
+
+class VnpayReturnRead(SchemaModel):
+    success: bool
+    invoice_id: int | None
+    payment_status: PaymentStatus | None
+    response_code: str
+    transaction_status: str
+    message: str

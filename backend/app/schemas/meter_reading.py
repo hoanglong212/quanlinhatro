@@ -13,17 +13,20 @@ MeterMonth = Annotated[
 class MeterReadingBase(SchemaModel):
     room_id: int
     month: MeterMonth
-    previous_electric: MeterValue
+    previous_electric: MeterValue | None = None
     current_electric: MeterValue
-    previous_water: MeterValue
+    previous_water: MeterValue | None = None
     current_water: MeterValue
     note: str | None = None
 
     @model_validator(mode="after")
     def validate_reading_values(self) -> "MeterReadingBase":
-        if self.current_electric < self.previous_electric:
+        if (
+            self.previous_electric is not None
+            and self.current_electric < self.previous_electric
+        ):
             raise ValueError("current_electric must be greater than or equal to previous_electric")
-        if self.current_water < self.previous_water:
+        if self.previous_water is not None and self.current_water < self.previous_water:
             raise ValueError("current_water must be greater than or equal to previous_water")
         return self
 

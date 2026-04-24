@@ -7,10 +7,7 @@
 @layer base {
   :root {
     color: #102a43;
-    background:
-      radial-gradient(circle at top left, rgba(239, 131, 84, 0.18), transparent 30%),
-      radial-gradient(circle at bottom right, rgba(15, 118, 110, 0.18), transparent 30%),
-      linear-gradient(135deg, #fffaf3 0%, #f6f8fb 45%, #eef7f5 100%);
+    background: #f9fafb;
   }
 
   * {
@@ -18,7 +15,7 @@
   }
 
   body {
-    @apply min-h-screen bg-transparent text-ink antialiased;
+    @apply min-h-screen bg-gray-50 text-ink antialiased;
     margin: 0;
   }
 
@@ -65,15 +62,30 @@
   }
 
   .input-field {
-    @apply w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none transition focus:border-teal focus:bg-white focus:ring-4 focus:ring-teal/10;
+    @apply w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-600/10;
   }
 
   .primary-button {
-    @apply inline-flex items-center justify-center rounded-2xl bg-ink px-4 py-3 font-medium text-white transition hover:-translate-y-0.5 hover:bg-teal disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex items-center justify-center rounded-xl bg-blue-600 px-4 py-3 font-medium text-white shadow-sm shadow-blue-600/20 transition hover:-translate-y-0.5 hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .secondary-button {
-    @apply inline-flex items-center justify-center rounded-2xl border border-slate-200 px-4 py-3 font-medium text-ink transition hover:border-teal hover:text-teal;
+    @apply inline-flex items-center justify-center rounded-xl border border-slate-200 px-4 py-3 font-medium text-slate-700 transition hover:border-blue-200 hover:text-blue-700;
+  }
+
+  .animate-page-in {
+    animation: page-in 360ms ease-out both;
   }
 }
 
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

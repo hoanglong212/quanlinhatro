@@ -10,6 +10,7 @@ from app.models.mixins import TimestampMixin
 if TYPE_CHECKING:
     from app.models.contract import Contract
     from app.models.invoice import Invoice
+    from app.models.maintenance_note import MaintenanceNote
     from app.models.meter_reading import MeterReading
     from app.models.user import User
 
@@ -34,3 +35,4 @@ class Room(TimestampMixin, Base):
     contracts: Mapped[list["Contract"]] = relationship(back_populates="room")
     meter_readings: Mapped[list["MeterReading"]] = relationship(back_populates="room")
     invoices: Mapped[list["Invoice"]] = relationship(back_populates="room")
+    maintenance_notes: Mapped[list["MaintenanceNote"]] = relationship(back_populates="room")

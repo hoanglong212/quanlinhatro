@@ -1,41 +1,24 @@
 export function AuthLayout({ eyebrow, title, description, children, footer }) {
   return (
-    <div className="page-shell">
-      <div className="auth-frame">
-        <section className="auth-panel">
-          <span className="panel-chip">{eyebrow}</span>
-          <div className="mt-10 max-w-md space-y-6">
-            <p className="text-sm uppercase tracking-[0.25em] text-white/70">TroLy MVP</p>
-            <h1 className="font-display text-4xl leading-tight text-white sm:text-5xl">
-              One place to launch the first useful version.
-            </h1>
-            <p className="max-w-sm text-base leading-7 text-white/80">
-              Simple auth, a protected frontend, and a FastAPI backend with MySQL behind it.
-            </p>
+    <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4 py-10 [background-image:linear-gradient(to_right,rgba(148,163,184,0.14)_1px,transparent_1px),linear-gradient(to_bottom,rgba(148,163,184,0.14)_1px,transparent_1px)] [background-size:48px_48px]">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white/95 p-8 shadow-xl shadow-slate-200/70 backdrop-blur">
+        <div className="mb-8 flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-600 text-sm font-bold text-white shadow-sm shadow-blue-600/30">
+            TL
           </div>
-          <div className="mt-14 grid gap-4 text-sm text-white/80 sm:grid-cols-2">
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
-              <p className="text-xs uppercase tracking-[0.2em] text-white/60">Backend</p>
-              <p className="mt-2 text-base text-white">FastAPI + SQLAlchemy + JWT</p>
-            </div>
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
-              <p className="text-xs uppercase tracking-[0.2em] text-white/60">Frontend</p>
-              <p className="mt-2 text-base text-white">React + Vite + Tailwind</p>
-            </div>
-          </div>
-        </section>
-
-        <section className="auth-card">
           <div>
-            <p className="text-sm uppercase tracking-[0.25em] text-teal">{eyebrow}</p>
-            <h2 className="mt-3 font-display text-3xl text-ink">{title}</h2>
-            <p className="mt-3 max-w-md text-sm leading-6 text-slate-500">{description}</p>
+            <p className="text-sm font-semibold text-slate-950">TroLy</p>
+            <p className="text-xs text-slate-500">Quản lý nhà trọ</p>
           </div>
-          {children}
-          {footer}
-        </section>
+        </div>
+        <div>
+          <p className="text-sm font-medium text-blue-600">{eyebrow}</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">{title}</h1>
+          <p className="mt-3 text-sm leading-6 text-slate-500">{description}</p>
+        </div>
+        <div className="mt-7">{children}</div>
+        <div className="mt-6">{footer}</div>
       </div>
     </div>
   );
 }
-

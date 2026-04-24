@@ -10,6 +10,7 @@ from app.services.contract import (
     ContractDeleteConflictError,
     ContractInvalidStatusTransitionError,
     ContractRequiredFieldNullError,
+    ContractTenantEmailAlreadyExistsError,
     ContractRoomNotFoundError,
     ContractTenantNotFoundError,
     ContractTenantRoleError,
@@ -41,6 +42,12 @@ def _raise_contract_create_update_error(exc: Exception) -> NoReturn:
         raise HTTPException(
             status_code=HTTP_422_UNPROCESSABLE,
             detail="Tenant user must have tenant role.",
+        ) from exc
+
+    if isinstance(exc, ContractTenantEmailAlreadyExistsError):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Tenant email already exists.",
         ) from exc
 
     if isinstance(exc, ContractActiveAlreadyExistsError):
@@ -82,6 +89,7 @@ def create_contract_endpoint(
         ContractRoomNotFoundError,
         ContractTenantNotFoundError,
         ContractTenantRoleError,
+        ContractTenantEmailAlreadyExistsError,
         ContractActiveAlreadyExistsError,
         ContractDateRangeError,
     ) as exc:

@@ -31,3 +31,10 @@ class UserRead(TimestampedReadModel):
     phone: str | None
     role: UserRole
     is_active: bool
+
+
+class TenantOptionRead(SchemaModel):
+    id: int
+    full_name: str
+    email: EmailStr
+    phone: str | None
